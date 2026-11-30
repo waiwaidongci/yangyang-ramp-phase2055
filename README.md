@@ -24,8 +24,8 @@ curl --fail http://127.0.0.1:18252/api/workflow
 ## 按班次交接
 
 1. 分析员在 08:30 从 `POST /api/auth/login` 获得令牌。
-2. 值班员通过 `GET /api/ramp-cycles` 定位 `ramp-calibration-pier2.csv`。自有批次通过 `POST /api/ramp-cycles` 以名称和 JSON 行导入。CSV 文件通过 `POST /api/ramp-cycles/csv?name=<文件名>` 上传，请求类型为 `text/csv`。
-3. 通过 `POST /api/runs` 提交 `dataset_id` 及可选 `parameters`。重复请求复用 `Idempotency-Key`。
+2. 值班员通过 `GET /api/ramp-cycles` 定位 `ramp-calibration-pier2.csv`，列表只展示每批的最新版本。自有批次通过 `POST /api/ramp-cycles` 以名称和 JSON 行导入。CSV 文件通过 `POST /api/ramp-cycles/csv?name=<文件名>` 上传，请求类型为 `text/csv`。
+3. 通过 `POST /api/runs` 提交 `dataset_id` 及可选 `parameters`。重复请求复用 `Idempotency-Key`。只能针对最新版本提交；已过期快照返回 409。
 4. 运行从 `queued` 进入 `running`，最终保存 `succeeded` 或 `failed`。使用 `GET /api/runs/{id}` 获取结果。通过 `GET /api/runs/{id}/triage` 分页取得待复核项。
 5. 审核员检查 傅里叶谐波编码 指标 `holdout_mae_cm`。门槛为 ≤ 8.5，低质量输出只能拒绝。
 6. 审核员向 `PUT /api/runs/{id}/review` 写入 `approve` 或 `reject` 及说明。
@@ -39,7 +39,15 @@ curl --fail http://127.0.0.1:18252/api/auth/login \
   -d '{"username":"analyst","password":"Local-ramp-2026!"}'
 ```
 
-后续请求需提供 `Authorization: Bearer <access_token>`。读接口使用 `limit`、`offset` 分页。数据名称在同一工程内唯一，重复上传相同内容返回同一批次 ID。
+后续请求需提供 `Authorization: Bearer <access_token>`。读接口使用 `limit`、`offset` 分页。数据名称在同一工程内唯一；重复上传与当前版本相同的内容返回同一版本 ID，不重复建批。
+
+## 观测版本与重算
+
+批次排队后仍可能收到补录或更正。每次导入按内容生成不可变版本：内容不变返回当前版本，内容变化生成下一版本。`GET /api/ramp-cycles/{id}/versions` 列出该批全部历史版本，旧版本始终可按 ID 回读。
+
+运行始终绑定提交时的观测快照，计算与报告不随后续更正改变。新版本入库时，旧版本上仍在排队、运行或待审核的运行挂起为 `superseded`，并按原参数自动在新版本上重算；新数据不会静默拼进旧报告。已审核（无论批准或拒绝）和已失败的结果不再变动。同一更正重试不会重复生成版本、批次或重算记录。
+
+发布清单回读运行绑定的观测快照，返回 `dataset_version` 与 `snapshot` 校验块（版本、SHA-256、行数），并与报告记录交叉核对；校验依据缺失或不一致时拒绝发布，避免历史数据静默丢失。
 
 ## 下游接口
 

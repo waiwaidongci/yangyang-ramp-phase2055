@@ -1,7 +1,7 @@
 from src.database import pool
 from src.enums import RunState, Verdict
 from src.errors import Problem
-from src.models import audit, reviews, runs
+from src.models import audit, datasets, reviews, runs
 
 
 def read(run_id):
@@ -22,6 +22,9 @@ def decide(run_id, actor_id, data):
             if existing["verdict"] == data.verdict and existing["note"] == data.note:
                 return existing
             raise Problem(409, "review_finalized", "This run already has a final review.")
+        if datasets.newer_version(conn, run["dataset_id"]) is not None:
+            raise Problem(409, "snapshot_superseded",
+                          "A corrected observation version replaced this snapshot; the run was suspended and is being recomputed.")
         if run["state"] != RunState.SUCCEEDED:
             raise Problem(409, "run_not_complete", "Review requires a successful run.")
         if data.verdict == Verdict.APPROVE and not run["report"]["handoff"]["eligible"]:

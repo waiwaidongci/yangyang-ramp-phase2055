@@ -5,7 +5,7 @@ from src.database import pool
 from src.domain.contract import PRIMARY_OUTPUT, RESOURCE
 from src.enums import Verdict
 from src.errors import Problem
-from src.models import reviews, runs
+from src.models import datasets, reviews, runs
 
 
 def publication(run_id):
@@ -14,16 +14,32 @@ def publication(run_id):
         if run is None:
             raise Problem(404, "run_missing", "Run was not found.")
         review = reviews.retrieve(conn, run_id)
+        snapshot = datasets.retrieve(conn, run["dataset_id"])
     if review is None or review["verdict"] != Verdict.APPROVE:
         raise Problem(409, "release_not_approved", "Publication requires reviewer approval.")
+    report = run["report"]
+    # Read back the observation snapshot the run was verified against. A mismatch
+    # means the historical basis was lost and the release must not go out quietly.
+    if snapshot is None \
+            or snapshot["checksum"] != report["dataset_sha256"] \
+            or snapshot["row_count"] != report["observations"] \
+            or snapshot["version"] != report.get("dataset_version", snapshot["version"]):
+        raise Problem(409, "snapshot_mismatch", "Published observations no longer match the run's verification record.")
     return {
         "release_id": run_id,
         "resource": RESOURCE,
         "dataset_id": run["dataset_id"],
-        "dataset_sha256": run["report"]["dataset_sha256"],
-        "handoff": run["report"]["handoff"],
-        "diagnostics": run["report"]["diagnostics"],
-        "artifact": run["report"]["artifact"],
+        "dataset_version": snapshot["version"],
+        "dataset_sha256": report["dataset_sha256"],
+        "snapshot": {
+            "dataset_id": snapshot["id"],
+            "version": snapshot["version"],
+            "sha256": snapshot["checksum"],
+            "row_count": snapshot["row_count"],
+        },
+        "handoff": report["handoff"],
+        "diagnostics": report["diagnostics"],
+        "artifact": report["artifact"],
         "review": review,
     }
 

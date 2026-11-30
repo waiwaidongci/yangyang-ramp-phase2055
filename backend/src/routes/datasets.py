@@ -56,3 +56,14 @@ async def ingest_csv(
 @router.get("/{dataset_id}", response_model=DatasetDetail)
 def inspect(dataset_id: UUID, _user=Depends(current_user)):
     return datasets.detail(dataset_id)
+
+
+@router.get("/{dataset_id}/versions", response_model=list[DatasetItem])
+def list_versions(
+    dataset_id: UUID,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    _user=Depends(current_user),
+):
+    """Every snapshot of the batch, newest first, so historical versions stay readable."""
+    return datasets.list_versions(dataset_id, limit, offset)

@@ -15,10 +15,44 @@ def enqueue(conn, data, actor, key):
     ).fetchone()
     if created:
         return created, True
-    existing = conn.execute(
+    existing = find_by_key(conn, actor, key)
+    return existing, False
+
+
+def find_by_key(conn, actor, key):
+    return conn.execute(
         f"SELECT {SUMMARY} FROM runs WHERE created_by=%s AND request_key=%s", (actor, key),
     ).fetchone()
-    return existing, False
+
+
+def supersede_stale(conn, name, version):
+    """Suspend every unreviewed run still bound to an older snapshot of the batch.
+
+    Queued and running runs keep their original binding; they are suspended here so
+    their late results are discarded instead of silently mixing observation versions.
+    Succeeded runs without a final review keep their report for the audit trail.
+    """
+    return conn.execute(
+        """UPDATE runs r SET state='superseded', claim_token=NULL, lease_until=NULL,
+            finished_at=coalesce(r.finished_at, now())
+        FROM datasets d
+        WHERE r.dataset_id=d.id AND d.name=%s AND d.version<%s
+          AND (r.state IN ('queued','running')
+               OR (r.state='succeeded' AND NOT EXISTS (SELECT 1 FROM reviews rv WHERE rv.run_id=r.id)))
+        RETURNING r.id, r.parameters, r.created_by, (r.report IS NOT NULL) AS had_report""",
+        (name, version),
+    ).fetchall()
+
+
+def enqueue_recompute(conn, stale_run, dataset_id):
+    """Queue the replacement computation on the new snapshot. The deterministic
+    request key makes a repeated supersession of the same run a no-op."""
+    return conn.execute(
+        f"""INSERT INTO runs(id,dataset_id,parameters,created_by,request_key)
+        VALUES (%s,%s,%s,%s,%s) ON CONFLICT(created_by,request_key) DO NOTHING RETURNING {SUMMARY}""",
+        (uuid4(), dataset_id, Jsonb(stale_run["parameters"]), stale_run["created_by"],
+         f"recompute:{stale_run['id']}"),
+    ).fetchone()
 
 
 def retrieve(conn, run_id, lock=False):

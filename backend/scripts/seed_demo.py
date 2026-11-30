@@ -20,7 +20,7 @@ def seed():
         for role in Role:
             if users.by_username(conn, role.value) is None:
                 users.insert(conn, role.value, role.value, password_digest(settings.demo_password))
-        datasets.insert(conn, SAMPLE_FILE, checksum, rows, None)
+        datasets.insert(conn, SAMPLE_FILE, 1, checksum, rows, None)
         return conn.execute(
             "SELECT (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM datasets) AS datasets"
         ).fetchone()

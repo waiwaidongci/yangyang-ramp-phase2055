@@ -16,6 +16,7 @@ class DatasetInput(BaseModel):
 class DatasetItem(BaseModel):
     id: UUID
     name: str
+    version: int
     checksum: str
     row_count: int
     created_at: datetime

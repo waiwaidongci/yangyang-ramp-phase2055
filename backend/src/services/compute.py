@@ -26,6 +26,7 @@ def process_one():
             raise ValueError("Calculation returned inconsistent output rows.")
         report = {
             "dataset_sha256": dataset["checksum"],
+            "dataset_version": dataset["version"],
             "observations": dataset["row_count"],
             "metrics": result["metrics"],
             "diagnostics": result["diagnostics"],
@@ -44,4 +45,6 @@ def process_one():
         saved = runs.finish(conn, job["id"], job["claim_token"], report, failure)
         if saved:
             audit.record(conn, job["created_by"], "run.failed" if failure else "run.succeeded", job["id"], {"attempt": job["attempts"]})
+        elif failure is None:
+            logger.info("Run %s finished after suspension; the stale result was discarded.", job["id"])
     return True
